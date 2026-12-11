@@ -188,14 +188,15 @@ function readCat_(key) {
   const h = v[0].map(hdr_);
   let idc = h.indexOf('id');
   if (idc < 0) { idc = h.length; h.push('id'); sh.getRange(1, idc + 1).setValue('id'); }
-  const ids = [];
+  const ids = [], seen = {};
   let miss = false;
   const rows = [];
   for (let i = 1; i < v.length; i++) {
     if (v[i].every(x => x === '')) { ids.push([v[i][idc] || '']); continue; }
     const o = {};
     h.forEach((k, j) => { if (k) o[k] = cell_(k, v[i][j]); });
-    if (!o.id) { o.id = newId_() + i.toString(36); miss = true; }
+    if (!o.id || seen[o.id]) { o.id = newId_() + i.toString(36); miss = true; } // ไม่มี id หรือ id ซ้ำ → ออกรหัสใหม่
+    seen[o.id] = 1;
     ids.push([o.id]);
     rows.push(o);
   }
