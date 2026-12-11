@@ -139,8 +139,8 @@ function maskRow_(o) {
   Object.keys(o).forEach(k => r[k] = PII.test(k) ? mask_(o[k]) : o[k]);
   return r;
 }
-// แคชข้อมูลฝั่งเซิร์ฟเวอร์ (แบ่งเป็นชิ้น ≤ 30,000 ตัวอักษร) อายุ 10 นาที
-const CHUNK = 30000, CTTL = 600;
+// แคชข้อมูลฝั่งเซิร์ฟเวอร์ (แบ่งเป็นชิ้น ≤ 30,000 ตัวอักษร)
+const CHUNK = 30000, CTTL = 21600; // เก็บแคช 6 ชม. (ล้างอัตโนมัติเมื่อบันทึก/ลบ และอุ่นใหม่ทุก 30 นาทีด้วย trigger)
 function cacheGet_(keys) {
   const c = CacheService.getScriptCache(), out = {};
   const ns = c.getAll(keys.map(k => 'd_' + k + '_n'));
@@ -343,6 +343,16 @@ function log_(user, action, cat, id) {
 }
 
 // สำรองข้อมูลรายวัน (ตั้ง trigger ด้วย createDailyBackup ครั้งเดียว)
+// ── รันครั้งเดียว: ตั้ง trigger อุ่นแคชทุก 30 นาที + สำรองรายวัน (ทำให้ล็อกอิน/โหลดเร็วตลอด) ──
+function createTriggers() {
+  ScriptApp.getProjectTriggers().filter(t => ['warmCache','dailyBackup'].indexOf(t.getHandlerFunction()) >= 0).forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('warmCache').timeBased().everyMinutes(30).create();
+  ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(1).create();
+  warmCache();
+  Logger.log('ตั้ง trigger เรียบร้อย · แคชพร้อมใช้งาน');
+}
+function warmCache() { Object.keys(CATS).forEach(k => cachePut_(k, readCat_(k))); }
+
 function createDailyBackup() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyBackup').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(1).create();

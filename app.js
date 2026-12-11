@@ -466,7 +466,6 @@ function initMap(){
   setBase(localStorage.getItem('cddp_base') || 'gsat');
   $('#baseSel').onchange = e => setBase(e.target.value);
   new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
-  map.on('moveend', drawPins);
   map.on('click', e => { if(pickMk){ pickMk.setLatLng(e.latlng); setLL(e.latlng.lat, e.latlng.lng); } });
   $('#tBnd').onclick = () => toggle('tBnd', bnd);
   $('#tRoad').onclick = () => toggle('tRoad', roadL);
@@ -492,7 +491,7 @@ function setBase(k){
 function mountMap(){ const s = $('#slot'); if(s){ s.appendChild(MB); map.invalidateSize(false); setTimeout(() => map.invalidateSize(), 80); } }
 // หมุดไอคอนตามหมวด — วาดเฉพาะที่อยู่ในจอ (ลื่นแม้มีหลายพันจุด)
 let ITEMS = [], ICONS = {};
-const PIN_MAX = 1200;
+const PIN_MAX = 1500;
 function pinIcon(k, big){
   const id = k + (big ? 1 : 0);
   if(!ICONS[id]){ const c = CATS[k], s = big ? 34 : 28;
@@ -512,19 +511,19 @@ function renderMap(fit){
   }
 }
 function drawPins(){
-  const open = map._popup && map._popup._source && map._popup._source._key;
+  // สร้างหมุดครั้งเดียวต่อการเปลี่ยนข้อมูล/หมวด — ไม่วาดใหม่ตอนเลื่อนแผนที่ (แก้อาการเด้งกลับ)
   pts.clearLayers(); MK = {};
-  const vb = map.getBounds().pad(.25), vis = ITEMS.filter(x => vb.contains(x.ll));
-  const dots = vis.length > PIN_MAX; // หนาแน่นมาก → จุดสีบน canvas แล้วค่อยเป็นหมุดเมื่อซูมเข้า
-  vis.forEach(({k, r, ll}) => {
-    const m = dots ? L.circleMarker(ll, {radius:5, color:'#fff', weight:1.5, fillColor:CATS[k].c, fillOpacity:1})
-                   : L.marker(ll, {icon: pinIcon(k, !!CUR), riseOnHover:true});
-    m._key = k + ':' + r.id;
-    m.bindPopup(() => popup(k, r), {maxWidth:340, autoPanPadding:[30,30]}).addTo(pts);
-    MK[m._key] = m;
-    if(m._key === open) setTimeout(() => m.openPopup(), 0);
+  const dense = ITEMS.length > PIN_MAX, R = getCanvas();
+  const ms = ITEMS.map(({k, r, ll}) => {
+    const m = dense ? L.circleMarker(ll, {renderer:R, radius:5, color:'#fff', weight:1.5, fillColor:CATS[k].c, fillOpacity:1})
+                    : L.marker(ll, {icon: pinIcon(k, !!CUR), riseOnHover:true});
+    m.bindPopup(() => popup(k, r), {maxWidth:340, autoPanPaddingTopLeft:[20,110], autoPanPaddingBottomRight:[70,30]});
+    MK[k + ':' + r.id] = m;
+    return m;
   });
+  pts.addLayer(L.layerGroup(ms));
 }
+let _cv; function getCanvas(){ return _cv || (_cv = L.canvas({padding:.5, tolerance:6})); }
 function popup(k, r){
   const c = CATS[k];
   const rows = fieldsOf(k).filter(f => r[f] !== '' && r[f] != null).map(f => `<dt>${esc(f)}</dt><dd>${esc(fmt(f, r[f]))}</dd>`).join('');
@@ -541,7 +540,7 @@ function focusRec(k, id, fromTable){
   if(!it) return toast('รายการนี้ยังไม่มีพิกัด กด ✎ เพื่อเพิ่มตำแหน่ง', 'in');
   if(fromTable) $('#slot')?.scrollIntoView({block:'nearest', behavior:'smooth'});
   map.flyTo(it.ll, 18, {duration:.8});
-  map.once('moveend', () => setTimeout(() => { MK[key]?.openPopup(); pulse(it.ll); }, 30));
+  map.once('moveend', () => { MK[key]?.openPopup(); pulse(it.ll); });
 }
 function autoLines(){
   if(CUR === 'road' && !map.hasLayer(roadL)) toggle('tRoad', roadL);
