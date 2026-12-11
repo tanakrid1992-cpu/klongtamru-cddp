@@ -513,10 +513,9 @@ function renderMap(fit){
 function drawPins(){
   // สร้างหมุดครั้งเดียวต่อการเปลี่ยนข้อมูล/หมวด — ไม่วาดใหม่ตอนเลื่อนแผนที่ (แก้อาการเด้งกลับ)
   pts.clearLayers(); MK = {};
-  const dense = ITEMS.length > PIN_MAX, R = getCanvas();
+  const R = getCanvas(), rad = CUR ? 7 : 5.5;
   const ms = ITEMS.map(({k, r, ll}) => {
-    const m = dense ? L.circleMarker(ll, {renderer:R, radius:5, color:'#fff', weight:1.5, fillColor:CATS[k].c, fillOpacity:1})
-                    : L.marker(ll, {icon: pinIcon(k, !!CUR), riseOnHover:true});
+    const m = L.circleMarker(ll, {renderer:R, radius:rad, color:'#fff', weight:2, fillColor:CATS[k].c, fillOpacity:1});
     m.bindPopup(() => popup(k, r), {maxWidth:340, autoPanPaddingTopLeft:[20,110], autoPanPaddingBottomRight:[70,30]});
     MK[k + ':' + r.id] = m;
     return m;
