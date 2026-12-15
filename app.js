@@ -466,6 +466,8 @@ function initMap(){
   setBase(localStorage.getItem('cddp_base') || 'gsat');
   $('#baseSel').onchange = e => setBase(e.target.value);
   new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
+  map.on('popupopen', () => document.body.classList.add('pop'));
+  map.on('popupclose', () => document.body.classList.remove('pop'));
   map.on('click', e => { if(pickMk){ pickMk.setLatLng(e.latlng); setLL(e.latlng.lat, e.latlng.lng); } });
   $('#tBnd').onclick = () => toggle('tBnd', bnd);
   $('#tRoad').onclick = () => toggle('tRoad', roadL);
@@ -516,7 +518,7 @@ function drawPins(){
   const R = getCanvas(), rad = CUR ? 7 : 5.5;
   const ms = ITEMS.map(({k, r, ll}) => {
     const m = L.circleMarker(ll, {renderer:R, radius:rad, color:'#fff', weight:2, fillColor:CATS[k].c, fillOpacity:1});
-    m.bindPopup(() => popup(k, r), {maxWidth:340, autoPanPaddingTopLeft:[20,110], autoPanPaddingBottomRight:[70,30]});
+    m.bindPopup(() => popup(k, r), {maxWidth:Math.min(340, innerWidth - 70), autoPanPaddingTopLeft:[16,60], autoPanPaddingBottomRight:[16,30]});
     MK[k + ':' + r.id] = m;
     return m;
   });
