@@ -13,9 +13,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script defer src="config.js?v=2612111615"></script>
-<script defer src="geo.js?v=2612111615"></script>
-<script defer src="app.js?v=2612111615"></script>
+<script defer src="config.js?v=2612150956"></script>
+<script defer src="geo.js?v=2612150956"></script>
+<script defer src="app.js?v=2612150956"></script>
 <style>
 :root{
   --bg:#f7f5fc;--s1:#fff;--s2:#f3effb;--s3:#e9e2f8;--ln:#ece7f6;--ln2:#ddd4f1;
@@ -290,9 +290,10 @@ body.picking .dr{transform:translateX(105%)}body.picking .ov{opacity:0;pointer-e
 @media(max-width:1380px){.kp{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:1180px){.dg,.dg2{grid-template-columns:1fr}.side-list{max-height:none}}
 @media(max-width:960px){
+  .sb{z-index:1120}
   .app,body.rail .app{grid-template-columns:1fr}
   .sb{position:fixed;inset:0 auto 0 0;width:280px;transform:translateX(-102%);transition:transform .4s var(--ease)}
-  body.nav .sb{transform:none;box-shadow:20px 0 60px rgba(76,29,149,.2)}
+  body.nav .sb{z-index:1120;transform:none;box-shadow:20px 0 60px rgba(76,29,149,.2)}
   body.nav .ov{opacity:1;pointer-events:auto}
   body.rail .brand{display:block}body.rail .ni{justify-content:flex-start;padding:0 10px}body.rail .ni .lb,body.rail .ni .ct{display:inline}
   body.rail .nv-g{font-size:10.5px;padding:14px 10px 6px;border:0;margin:0}
