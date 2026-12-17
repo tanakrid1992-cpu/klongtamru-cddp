@@ -88,7 +88,7 @@ const PII = /บัตรประชาชน/, BAD = /ชำรุด|ซ่�
 const keysOf = g => Object.keys(CATS).filter(k => CATS[k].g === g);
 
 // ══════════ STATE ══════════
-let DATA = {}, USER = null, TOKEN = sessionStorage.getItem('cddp_t') || '';
+let DATA = {}, USER = null, VERS = {}, TOKEN = localStorage.getItem('cddp_t') || '';
 let CUR = null, EID = null, HIDDEN = new Set(JSON.parse(localStorage.getItem('cddp_hidden') || '[]')), MK = {}, LIMIT = 150;
 let F = { q:'', mode:'all', moo:'', sort:'new', col:'', dir:1 }, ME_LL = null;
 const IDX = new WeakMap(), FLAG = new WeakMap();
@@ -177,8 +177,14 @@ function demo(a, p){
   if(a === 'remove'){ db[p.cat] = (db[p.cat]||[]).filter(x => x.id !== p.id); put(); return Promise.resolve({ok:true}); }
   return Promise.resolve({data: db, user});
 }
-const cacheSave = () => { try{ sessionStorage.setItem('cddp_d', JSON.stringify({data: DATA, user: USER, t: Date.now()})); }catch(_){ sessionStorage.removeItem('cddp_d'); } };
-function cacheLoad(){ try{ return JSON.parse(sessionStorage.getItem('cddp_d') || 'null'); }catch(_){ return null; } }
+// ── เก็บข้อมูลในเครื่อง (IndexedDB) → เปิดครั้งต่อไปแสดงทันที แล้วดึงเฉพาะหมวดที่เปลี่ยน ──
+const idb = (() => { let p; const db = () => p || (p = new Promise((res, rej) => { const o = indexedDB.open('cddp', 1);
+  o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); }));
+  const tx = (m, f) => db().then(d => new Promise((res, rej) => { const t = d.transaction('kv', m), r = f(t.objectStore('kv')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }));
+  return { get: k => tx('readonly', s => s.get(k)).catch(() => null), set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => {}), del: k => tx('readwrite', s => s.delete(k)).catch(() => {}) }; })();
+let _cs;
+function cacheSave(){ clearTimeout(_cs); _cs = setTimeout(() => { if(USER && !DEMO){ const d = {}; for(const k in DATA) d[k] = DATA[k].filter(r => !r._pending); idb.set('d', {data: d, vers: VERS, user: USER}); } }, 400); }
+const cacheLoad = () => DEMO ? Promise.resolve(null) : idb.get('d');
 function setSync(t){ const s = $('#sync'); if(!t){ s.classList.add('hide'); return; } s.innerHTML = t; s.classList.remove('hide'); }
 
 // ══════════ AUTH ══════════
@@ -196,9 +202,13 @@ function warm(){
     .catch(() => { s.lastChild.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'; warm.done = 0; });
 }
 function signOutLocal(msg){
-  TOKEN = ''; USER = null; DATA = {}; sessionStorage.removeItem('cddp_t'); sessionStorage.removeItem('cddp_d'); showLogin(msg);
+  TOKEN = ''; USER = null; DATA = {}; VERS = {}; localStorage.removeItem('cddp_t'); idb.del('d'); showLogin(msg);
 }
-function applyData(d, u){ DATA = d || {}; USER = u; Object.keys(CATS).forEach(k => DATA[k] = DATA[k] || []); analyze(); }
+function applyData(d, u, vers){
+  if(vers){ const nd = {}; Object.keys(vers).forEach(k => nd[k] = (d && d[k]) || DATA[k] || []); DATA = nd; VERS = vers; }
+  else DATA = d || {};
+  USER = u; Object.keys(CATS).forEach(k => DATA[k] = DATA[k] || []); analyze();
+}
 function enter(){
   $('#login').classList.add('hide');
   renderMe(); go(CUR && lv(CUR) ? CUR : null, true);
@@ -207,9 +217,9 @@ async function refresh(fresh){
   const had = !!USER;
   setSync(ic('refresh') .replace('class="i"', 'class="i spin"') + ' กำลังอัปเดต…');
   try{
-    const j = await api('getAll', {fresh: !!fresh});
-    const changed = JSON.stringify(j.data) !== JSON.stringify(DATA);
-    applyData(j.data, j.user); cacheSave();
+    const j = await api('getAll', {fresh: !!fresh, have: fresh ? {} : VERS});
+    const changed = Object.keys(j.data || {}).length > 0 || JSON.stringify(Object.keys(j.vers || {})) !== JSON.stringify(Object.keys(VERS));
+    applyData(j.data, j.user, j.vers); cacheSave();
     if(had && (changed || fresh)) rerender();
     setSync(ic('ok') + ' อัปเดตแล้ว'); setTimeout(() => setSync(''), 2500);
     if(fresh) toast('ดึงข้อมูลล่าสุดแล้ว');
@@ -428,7 +438,7 @@ function renderList(){
   const near = F.sort === 'near' && ME_LL && !F.col;
   const rows = l.slice(0, LIMIT).map((r, i) => {
     const fl = FLAG.get(r) || {};
-    const b = (fl.bad?'<span class="bdg e" title="ชำรุด">🔧</span>':'') + (fl.due?'<span class="bdg w" title="ถึงกำหนดตรวจ">⏰</span>':'') + (fl.noloc?'<span class="bdg w" title="ไม่มีพิกัด">📍</span>':'') + (fl.out?'<span class="bdg w" title="นอกเขต">🚫</span>':'') + (fl.dup?'<span class="bdg v" title="อาจซ้ำ">👥</span>':'') + (photos(r).length?`<span class="bdg v" title="รูปภาพ">📷${photos(r).length}</span>`:'');
+    const b = (fl.bad?'<span class="bdg e" title="ชำรุด">🔧</span>':'') + (fl.due?'<span class="bdg w" title="ถึงกำหนดตรวจ">⏰</span>':'') + (fl.noloc?'<span class="bdg w" title="ไม่มีพิกัด">📍</span>':'') + (fl.out?'<span class="bdg w" title="นอกเขต">🚫</span>':'') + (fl.dup?'<span class="bdg v" title="อาจซ้ำ">👥</span>':'') + (photos(r).length?`<span class="bdg v" title="รูปภาพ">📷${photos(r).length}</span>`:'') + (r._pending?'<span class="bdg w" title="กำลังบันทึก">⏳</span>':'');
     return `<tr data-id="${esc(r.id)}"><td class="n">${i+1}</td>${show.map(f => `<td>${cell(f, r[f])}</td>`).join('')}
       ${near?`<td>${hasLL(r)?num(Math.round(haversine(ME_LL,[+r.lat,+r.lng])))+' ม.':'–'}</td>`:''}<td class="fl">${b}</td>
       <td class="act"><button class="ib" title="ดูบนแผนที่"${hasLL(r)?'':' disabled'}>${ic('pin',16)}</button>${L>=2?`<button class="ib" data-ed title="แก้ไข">${ic('edit',16)}</button>`:''}${L>=3?`<button class="ib dan" data-del title="ลบ">${ic('trash',16)}</button>`:''}</td></tr>`;
@@ -580,7 +590,7 @@ function field(f, v, i){
   const sg = suggest(CUR, f);
   return w(`<input ${n} value="${val}"${sg.length?` list="dl${i}"`:''} autocomplete="off">${sg.length?`<datalist id="dl${i}">${sg.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`:''}`);
 }
-function openForm(id){
+function openForm(id, draft){
   if(!CUR || lv(CUR) < 2) return;
   const c = CATS[CUR], fs = fieldsOf(CUR);
   let r = {};
@@ -591,6 +601,7 @@ function openForm(id){
     if(CUR === 'pet') Object.assign(r, {'แขวง/ตำบล':'คลองตำหรุ','อำเภอ':'เมืองชลบุรี','ปีสำรวจ':String(t.getFullYear()+543),'วันที่บันทึกข้อมูล': t.toISOString().slice(0,10)});
     if(CUR === 'fire_ext') r['วันตรวจล่าสุด'] = t.toISOString().slice(0,10);
   }
+  if(draft) r = Object.assign({}, r, draft);
   EID = id || null;
   $('#dr').innerHTML = `<div class="dh"><h3><span style="background:${c.c}1f">${c.i}</span>${id?'แก้ไข':'เพิ่ม'}${esc(c.l)}</h3><button class="ib" id="drX">${ic('x')}</button></div>
     <form class="db" id="fm" novalidate><div class="fg">${fs.map((f, i) => field(f, r[f], i)).join('')}</div>
@@ -613,7 +624,7 @@ function openForm(id){
   $('#fm').onsubmit = e => { e.preventDefault(); saveForm(); };
   $('#fm').addEventListener('input', e => { if(e.target.name) check(e.target); if(e.target.name === 'lat' || e.target.name === 'lng') nearby(); });
   $('#fm').querySelectorAll('[name]').forEach(check);
-  PH = photos(r); PHUP = 0; renderPh();
+  PH = photos(r); PHUP = 0; PHW = []; renderPh();
   $('#phIn').onchange = e => { addPhotos([...e.target.files]); e.target.value = ''; };
   $('#phs').onclick = e => { const x = e.target.closest('[data-rm]'); if(x){ PH.splice(+x.dataset.rm, 1); renderPh(); } };
   $('#pickBtn').onclick = startPick;
@@ -622,7 +633,7 @@ function openForm(id){
   setTimeout(() => $('#fm').querySelector('input:not([disabled]),select,textarea')?.focus(), 420);
 }
 // ── รูปภาพ ──
-let PH = [], PHUP = 0;
+let PH = [], PHUP = 0, PHW = [];
 function renderPh(){
   const b = $('#phs'); if(!b) return;
   $('#phv').value = PH.join(',');
@@ -642,16 +653,16 @@ function shrink(file, max){
 async function addPhotos(files){
   files = files.filter(f => /^image\//.test(f.type)).slice(0, Math.max(0, 10 - PH.length - PHUP));
   if(!files.length) return toast('แนบได้สูงสุด 10 รูป (เฉพาะไฟล์รูปภาพ)', 'er');
-  const cat = CUR;
-  await Promise.all(files.map(async f => {
+  const cat = CUR, arr = PH, wait = PHW;
+  files.forEach(f => wait.push((async () => {
     PHUP++; renderPh();
     try{
       const url = await shrink(f, 1600);
       const j = await api('upload', {cat, name: f.name.replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data: url.split(',')[1]});
-      PH.push(j.id);
+      arr.push(j.id);
     }catch(err){ toast('อัปโหลดรูปไม่สำเร็จ: ' + err.message, 'er'); }
-    PHUP--; renderPh();
-  }));
+    if(arr === PH){ PHUP--; renderPh(); }
+  })()));
 }
 function hint(el, cls, msg){ const fd = el.closest('.fd'); if(!fd) return; const h = fd.querySelector('.hint'); if(h){ h.className = 'hint ' + (cls || ''); h.textContent = msg || ''; } fd.classList.toggle('bad', cls === 'e'); }
 function check(el){
@@ -678,7 +689,6 @@ function nearby(){
 function closeDrawer(){ endPick(); $('#dr').classList.remove('sh'); if(!$('#md').classList.contains('sh')) $('#ov').classList.remove('sh'); EID = null; }
 async function saveForm(){
   const fm = $('#fm'); if(!fm) return;
-  if(PHUP) return toast('รอให้อัปโหลดรูปเสร็จก่อน', 'in');
   const rec = {}; new FormData(fm).forEach((v, k) => rec[k] = String(v).trim());
   Object.keys(rec).forEach(k => { if(/เบอร์|โทร/.test(k) && rec[k]) rec[k] = digits(rec[k]).replace(/^(\d{2,3})(\d{3})(\d{4})$/, '$1-$2-$3'); });
   if(!(+rec.lat) || !(+rec.lng)){ toast('กรุณาระบุตำแหน่ง (เลือกบนแผนที่ หรือใช้ตำแหน่งปัจจุบัน)', 'er'); fm.lat.focus(); return; }
@@ -689,26 +699,39 @@ async function saveForm(){
   Object.keys(rec).forEach(k => { if(PII.test(k) && rec[k] && !thaiID(rec[k])) warn.push('เลขบัตรประชาชนไม่ถูกต้อง'); });
   if(rec[f0] && DATA[CUR].some(r => String(r.id) !== String(EID) && norm(r[f0]) === norm(rec[f0]))) warn.push(`มี “${rec[f0]}” อยู่แล้วในหมวดนี้`);
   if(warn.length && !confirm('ตรวจพบ:\n• ' + warn.join('\n• ') + '\n\nต้องการบันทึกต่อหรือไม่?')) return;
-  if(EID) rec.id = EID;
-  const b = $('#drS'); b.disabled = true; b.innerHTML = ic('refresh',16).replace('class="i"', 'class="i spin"') + ' กำลังบันทึก…';
+  // บันทึกแบบทันใจ: แสดงผลทันที แล้วส่งไป Google เบื้องหลัง
+  const cat = CUR, was = EID, arr = PH, wait = PHW.slice(), prev = DATA[cat].slice();
+  if(was) rec.id = was;
+  const old = was ? DATA[cat].find(x => String(x.id) === String(was)) : null;
+  const tmp = Object.assign({}, old || {}, rec, {id: was || 'tmp_' + Date.now().toString(36), ts: new Date().toISOString().slice(0,16).replace('T',' '), updated_by: USER.username, _pending: 1});
+  const put = r => { const l = DATA[cat], i = l.findIndex(x => String(x.id) === String(tmp.id)); i >= 0 ? l[i] = r : l.push(r); };
+  put(tmp); analyze();
+  closeDrawer(); renderNav(); if(CUR === cat){ renderCat(); renderMap(); setTimeout(() => { if(MK[cat + ':' + tmp.id]) focusRec(cat, tmp.id); }, 200); }
+  toast((was ? 'กำลังบันทึกการแก้ไข' : 'กำลังบันทึกข้อมูลใหม่') + (wait.length ? ' (รอรูปอัปโหลด)…' : '…'), 'in');
   try{
-    const j = await api('save', {cat: CUR, rec});
-    const l = DATA[CUR], i = l.findIndex(x => String(x.id) === String(j.rec.id));
-    i >= 0 ? l[i] = j.rec : l.push(j.rec);
-    const was = EID; analyze(); cacheSave();
-    closeDrawer(); renderNav(); renderCat(); renderMap();
+    if(wait.length){ await Promise.all(wait); rec[PHOTO] = arr.join(','); }
+    const j = await api('save', {cat, rec});
+    put(j.rec); if(j.ver) VERS[cat] = j.ver; else delete VERS[cat];
+    analyze(); cacheSave(); renderNav();
+    if(CUR === cat && !$('#dr').classList.contains('sh')){ map.closePopup(); renderMap(); if($('#items')) renderList(); setTimeout(() => focusRec(cat, j.rec.id), 250); }
     toast(was ? 'แก้ไขเรียบร้อย' : 'เพิ่มข้อมูลเรียบร้อย');
-    setTimeout(() => focusRec(CUR, j.rec.id), 250);
-  }catch(err){ toast('บันทึกไม่สำเร็จ: ' + err.message, 'er'); b.disabled = false; b.innerHTML = ic('save',16) + ' บันทึก'; }
+  }catch(err){
+    DATA[cat] = prev; analyze(); renderNav(); if(CUR === cat){ renderCat(); renderMap(); }
+    toast('บันทึกไม่สำเร็จ: ' + err.message + ' — เปิดฟอร์มให้ลองใหม่', 'er');
+    if(CUR === cat) openForm(was, rec);
+  }
 }
 async function removeRec(id){
-  const r = DATA[CUR].find(x => String(x.id) === String(id));
-  if(!confirm(`ลบ “${r ? prim(CUR, r) || id : id}” ?\nการลบไม่สามารถย้อนกลับได้`)) return;
+  const cat = CUR, r = DATA[cat].find(x => String(x.id) === String(id));
+  if(!confirm(`ลบ “${r ? prim(cat, r) || id : id}” ?\nการลบไม่สามารถย้อนกลับได้`)) return;
+  const prev = DATA[cat].slice();
+  DATA[cat] = DATA[cat].filter(x => String(x.id) !== String(id));
+  analyze(); renderNav(); renderCat(); renderMap(); toast('กำลังลบ…', 'in');
   try{
-    await api('remove', {cat: CUR, id});
-    DATA[CUR] = DATA[CUR].filter(x => String(x.id) !== String(id));
-    analyze(); cacheSave(); renderNav(); renderCat(); renderMap(); toast('ลบเรียบร้อย');
-  }catch(err){ toast('ลบไม่สำเร็จ: ' + err.message, 'er'); }
+    const j = await api('remove', {cat, id});
+    if(j.ver) VERS[cat] = j.ver; else delete VERS[cat];
+    cacheSave(); toast('ลบเรียบร้อย');
+  }catch(err){ DATA[cat] = prev; analyze(); renderNav(); if(CUR === cat){ renderCat(); renderMap(); } toast('ลบไม่สำเร็จ: ' + err.message, 'er'); }
 }
 window.App = { edit: (k, id) => { map.closePopup(); const sw = CUR !== k; if(sw) go(k, false); setTimeout(() => openForm(id), sw ? 300 : 0); } };
 
@@ -904,10 +927,13 @@ function bind(){
     e.preventDefault();
     const b = $('#lgBtn'); b.disabled = true; b.innerHTML = ic('refresh').replace('class="i"', 'class="i spin"') + ' กำลังเข้าสู่ระบบ…';
     try{
-      const j = await api('login', {username: $('#lgU').value, password: $('#lgP').value});
-      TOKEN = j.token; sessionStorage.setItem('cddp_t', TOKEN); localStorage.setItem('cddp_u', $('#lgU').value.trim());
+      const c = await cacheLoad(), un = $('#lgU').value.trim().toLowerCase();
+      const mine = c && c.user && c.user.username === un;
+      if(mine){ DATA = c.data || {}; VERS = c.vers || {}; } else { DATA = {}; VERS = {}; }
+      const j = await api('login', {username: un, password: $('#lgP').value, have: VERS});
+      TOKEN = j.token; localStorage.setItem('cddp_t', TOKEN); localStorage.setItem('cddp_u', un);
       $('#lgP').value = '';
-      applyData(j.data, j.user); cacheSave(); enter();
+      applyData(j.data, j.user, j.vers); cacheSave(); enter();
       toast('ยินดีต้อนรับ ' + USER.name);
     }catch(err){ showLogin(err.message); }
     b.disabled = false; b.innerHTML = '<span>เข้าสู่ระบบ</span>';
@@ -923,8 +949,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const h = location.hash.slice(1); if(CATS[h]) CUR = h;
   if(DEMO){ const j = await demo('getAll'); applyData(j.data, j.user); enter(); return; }
   if(!TOKEN) return showLogin();
-  const c = cacheLoad();
-  if(c && c.user){ applyData(c.data, c.user); enter(); refresh(); return; } // แสดงทันทีจากแคช แล้วอัปเดตเบื้องหลัง
+  const c = await cacheLoad();
+  if(c && c.user){ VERS = c.vers || {}; applyData(c.data, c.user); enter(); refresh(); return; } // แสดงทันทีจากแคช แล้วอัปเดตเบื้องหลัง
   skeleton(); renderMe0();
   try{ await refresh(); enter(); }catch(_){ showLogin(); }
 });

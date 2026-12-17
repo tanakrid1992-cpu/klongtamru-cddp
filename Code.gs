@@ -57,11 +57,11 @@ function doPost(e) {
 }
 
 function route_(r) {
-  if (r.action === 'login') return login_(String(r.username || '').trim().toLowerCase(), String(r.password || ''));
+  if (r.action === 'login') return login_(String(r.username || '').trim().toLowerCase(), String(r.password || ''), r.have);
   const u = auth_(r.token);
   const su = () => { if (u.role !== 'superadmin') throw new Error('ไม่มีสิทธิ์'); };
   switch (r.action) {
-    case 'getAll': return { data: getAll_(u, r.fresh), user: pub_(u) };
+    case 'getAll': return Object.assign({ user: pub_(u) }, getAll_(u, r.fresh, r.have));
     case 'save': return saveRec_(u, r.cat, r.rec || {});
     case 'remove': return removeRec_(u, r.cat, r.id);
     case 'upload': return upload_(u, r.cat, r.name, r.mime, r.data);
@@ -77,7 +77,7 @@ function route_(r) {
 }
 
 // ── Auth ──
-function login_(username, password) {
+function login_(username, password, have) {
   const c = CacheService.getScriptCache(), fk = 'f_' + username;
   const fails = +(c.get(fk) || 0);
   if (fails >= 5) throw new Error('ใส่รหัสผิดหลายครั้ง กรุณารอ 10 นาที');
@@ -93,7 +93,7 @@ function login_(username, password) {
   c.put('t_' + token, u.username, TOKEN_TTL);
   sheet_('Users').getRange(u.row, USER_H.indexOf('last_login') + 1).setValue(now_());
   log_(u.username, 'login');
-  return { token, user: pub_(u), data: getAll_(u) };
+  return Object.assign({ token, user: pub_(u) }, getAll_(u, false, have));
 }
 
 function auth_(token) {
@@ -125,15 +125,22 @@ function pub_(u) {
 }
 
 // ── Data ──
-function getAll_(u, fresh) {
+// ส่งเฉพาะหมวดที่เปลี่ยน (เทียบรหัสเวอร์ชันที่เครื่องผู้ใช้มีอยู่) → โหลดเร็วมาก
+function getAll_(u, fresh, have) {
+  have = have || {};
   const keys = Object.keys(CATS).filter(k => level_(u, k));
-  const raw = fresh ? {} : cacheGet_(keys);
-  const res = {};
+  const c = CacheService.getScriptCache();
+  const hs = fresh ? {} : c.getAll(keys.map(k => 'h_' + k));
+  const need = keys.filter(k => !(hs['h_' + k] && have[k] === hs['h_' + k]));
+  const raw = fresh ? {} : cacheGet_(need);
+  const data = {}, vers = {};
   keys.forEach(k => {
-    if (!raw[k]) { raw[k] = readCat_(k); cachePut_(k, raw[k]); }
-    res[k] = u.pii ? raw[k] : raw[k].map(maskRow_);
+    if (need.indexOf(k) < 0) { vers[k] = have[k]; return; }
+    if (!raw[k]) { raw[k] = readCat_(k); vers[k] = cachePut_(k, raw[k]); }
+    else vers[k] = hs['h_' + k] || cachePut_(k, raw[k]);
+    data[k] = u.pii ? raw[k] : raw[k].map(maskRow_);
   });
-  return res;
+  return { data, vers };
 }
 function maskRow_(o) {
   const r = {};
@@ -157,15 +164,27 @@ function cacheGet_(keys) {
   return out;
 }
 function cachePut_(k, rows) {
+  const str = JSON.stringify(rows);
+  const h = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8)).slice(0, 16);
   try {
-    const str = JSON.stringify(rows), o = {};
+    const o = {};
     let n = 0;
     for (let i = 0; i < str.length; i += CHUNK) o['d_' + k + '_' + (n++)] = str.slice(i, i + CHUNK);
-    o['d_' + k + '_n'] = String(n);
+    o['d_' + k + '_n'] = String(n); o['h_' + k] = h;
     if (n <= 80) CacheService.getScriptCache().putAll(o, CTTL);
   } catch (_) {}
+  return h;
 }
-function cacheDrop_(k) { CacheService.getScriptCache().remove('d_' + k + '_n'); }
+// แก้แคชเฉพาะแถวที่เปลี่ยน (ไม่ต้องอ่านชีตใหม่ทั้งหมด)
+function cachePatch_(k, row, removeId) {
+  const raw = cacheGet_([k])[k];
+  if (!raw) { cacheDrop_(k); return ''; }
+  const i = raw.findIndex(r => String(r.id) === String(removeId || row.id));
+  if (removeId) { if (i >= 0) raw.splice(i, 1); }
+  else if (i >= 0) raw[i] = row; else raw.push(row);
+  return cachePut_(k, raw);
+}
+function cacheDrop_(k) { CacheService.getScriptCache().removeAll(['d_' + k + '_n', 'h_' + k]); }
 
 function catSheet_(key, create) {
   const ss = ss_();
@@ -232,12 +251,12 @@ function saveRec_(u, cat, rec) {
     const vals = h.map((k, j) => k in set ? set[k] : cur[j]);
     if (row < 0) row = sh.getLastRow() + 1;
     sh.getRange(row, 1, 1, h.length).setNumberFormat('@').setValues([vals]);
-    cacheDrop_(cat);
-    log_(u.username, rec.id ? 'update' : 'add', cat, id);
     const o = {};
     h.forEach((k, j) => { if (k) o[k] = cell_(k, vals[j]); });
+    const ver = cachePatch_(cat, o);
+    log_(u.username, rec.id ? 'update' : 'add', cat, id);
     if (!u.pii) Object.keys(o).forEach(k => { if (PII.test(k)) o[k] = mask_(o[k]); });
-    return { ok: true, rec: o };
+    return { ok: true, rec: o, ver };
   } finally { lock.releaseLock(); }
 }
 
@@ -250,7 +269,7 @@ function removeRec_(u, cat, id) {
     const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(hdr_);
     const ids = sh.getRange(1, h.indexOf('id') + 1, sh.getLastRow(), 1).getDisplayValues();
     for (let i = ids.length - 1; i >= 1; i--) {
-      if (ids[i][0] === String(id)) { sh.deleteRow(i + 1); cacheDrop_(cat); log_(u.username, 'delete', cat, id); return { ok: true }; }
+      if (ids[i][0] === String(id)) { sh.deleteRow(i + 1); const ver = cachePatch_(cat, null, id); log_(u.username, 'delete', cat, id); return { ok: true, ver }; }
     }
     throw new Error('ไม่พบรายการ');
   } finally { lock.releaseLock(); }
