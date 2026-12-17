@@ -80,7 +80,10 @@ const OPTS = {
   'ลักษณะการเลี้ยง':['เลี้ยงในพื้นที่จำกัดตลอดเวลา','เลี้ยงแบบปล่อยตลอดเวลา','เลี้ยงในพื้นที่จำกัดเป็นบางเวลา','ไม่มีเจ้าของ'],
   'สถานที่เลี้ยง':['บ้านพักอาศัย','วัด','โรงเรียน','สถานที่ราชการ','ที่สาธารณะ','อื่นๆ'], 'รอบที่':['1','2']
 };
-const PHOTO = 'รูปภาพ', SYS = new Set(['id','lat','lng','ts','updated_by',PHOTO]);
+const PHOTO = 'รูปภาพ', LINE = 'เส้นทาง', SYS = new Set(['id','lat','lng','ts','updated_by',PHOTO,LINE]);
+const LINECATS = new Set(['road','waterway','sidewalk']), LCOL = {road:'#ea580c', waterway:'#0369a1', sidewalk:'#9333ea'};
+const lineOf = r => { try{ const a = JSON.parse((r && r[LINE]) || 'null'); return Array.isArray(a) && a.length > 1 ? a : null; }catch(_){ return null; } };
+const lineLen = a => a.reduce((s, p, i) => i ? s + haversine(a[i-1], p) : 0, 0);
 const photos = r => String((r && r[PHOTO]) || '').split(/[,\s]+/).filter(Boolean);
 const pthumb = (id, w) => id.startsWith('data%3A') ? decodeURIComponent(id) : `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${w || 400}`;
 const pview = id => id.startsWith('data%3A') ? decodeURIComponent(id) : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
@@ -482,7 +485,7 @@ function initMap(){
   new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
   map.on('popupopen', () => document.body.classList.add('pop'));
   map.on('popupclose', () => document.body.classList.remove('pop'));
-  map.on('click', e => { if(pickMk){ pickMk.setLatLng(e.latlng); setLL(e.latlng.lat, e.latlng.lng); } });
+  map.on('click', e => { if(DRAW){ DRAW.pts.push(e.latlng); redrawDraw(); return; } if(pickMk){ pickMk.setLatLng(e.latlng); setLL(e.latlng.lat, e.latlng.lng); } });
   $('#tBnd').onclick = () => toggle('tBnd', bnd);
   $('#tRoad').onclick = () => toggle('tRoad', roadL);
   $('#tWater').onclick = () => toggle('tWater', waterL);
@@ -531,7 +534,9 @@ function drawPins(){
   pts.clearLayers(); MK = {};
   const R = getCanvas(), rad = CUR ? 7 : 5.5;
   const ms = ITEMS.map(({k, r, ll}) => {
-    const m = L.circleMarker(ll, {renderer:R, radius:rad, color:'#fff', weight:2, fillColor:CATS[k].c, fillOpacity:1});
+    const ln = LINECATS.has(k) && lineOf(r);
+    const m = ln ? L.polyline(ln, {renderer:R, color:LCOL[k], weight: CUR ? 6 : 4, opacity:.95, lineCap:'round', lineJoin:'round'})
+                 : L.circleMarker(ll, {renderer:R, radius:rad, color:'#fff', weight:2, fillColor:CATS[k].c, fillOpacity:1});
     m.bindPopup(() => popup(k, r), {maxWidth:Math.min(340, innerWidth - 70), autoPanPaddingTopLeft:[16,60], autoPanPaddingBottomRight:[16,30]});
     MK[k + ':' + r.id] = m;
     return m;
@@ -555,8 +560,10 @@ function focusRec(k, id, fromTable){
   const key = k + ':' + id, it = ITEMS.find(x => x.k + ':' + x.r.id === key);
   if(!it) return toast('รายการนี้ยังไม่มีพิกัด กด ✎ เพื่อเพิ่มตำแหน่ง', 'in');
   if(fromTable) $('#slot')?.scrollIntoView({block:'nearest', behavior:'smooth'});
-  map.flyTo(it.ll, 18, {duration:.8});
-  map.once('moveend', () => { MK[key]?.openPopup(); pulse(it.ll); });
+  const mk = MK[key];
+  if(mk && mk.getBounds) map.flyToBounds(mk.getBounds(), {padding:[60,60], maxZoom:18, duration:.8});
+  else map.flyTo(it.ll, 18, {duration:.8});
+  map.once('moveend', () => { mk?.openPopup(); if(!mk || !mk.getBounds) pulse(it.ll); });
 }
 function autoLines(){
   if(CUR === 'road' && !map.hasLayer(roadL)) toggle('tRoad', roadL);
@@ -607,14 +614,18 @@ function openForm(id, draft){
     <form class="db" id="fm" novalidate><div class="fg">${fs.map((f, i) => field(f, r[f], i)).join('')}</div>
       <div class="phx"><b>📷 รูปภาพ</b><div class="phs" id="phs"></div><input type="hidden" name="${PHOTO}" id="phv">
         <div class="row"><label class="btn sm">${ic('plus',16)} เพิ่มรูป<input type="file" accept="image/*" multiple hidden id="phIn"></label><small>สูงสุด 10 รูป · เก็บใน Google Drive</small></div></div>
-      <div class="loc"><b>${ic('pin')} ตำแหน่งที่ตั้ง</b>
+      ${LINECATS.has(CUR) ? `<div class="loc"><b>${ic('road')} เส้นทางบนแผนที่</b>
+        <input type="hidden" name="${LINE}" value="${esc(r[LINE]||'')}"><input type="hidden" name="lat" value="${esc(r.lat||'')}"><input type="hidden" name="lng" value="${esc(r.lng||'')}">
+        <div class="nb" id="lninfo"></div>
+        <div class="row"><button type="button" class="btn sm pri" id="drawBtn">${ic('edit',16)} วาด / แก้เส้นบนแผนที่</button><button type="button" class="btn sm" id="lnClr">${ic('trash',16)} ล้างเส้น</button></div>
+      </div>` : `<div class="loc"><b>${ic('pin')} ตำแหน่งที่ตั้ง</b>
         <div class="fg" style="margin-top:12px">
           <div class="fd"><label>ละติจูด (lat) *</label><input name="lat" type="number" step="any" inputmode="decimal" value="${esc(r.lat||'')}" placeholder="13.44xxxx"></div>
           <div class="fd"><label>ลองจิจูด (lng) *</label><input name="lng" type="number" step="any" inputmode="decimal" value="${esc(r.lng||'')}" placeholder="100.99xxxx"></div>
         </div>
         <div class="row"><button type="button" class="btn sm" id="pickBtn">${ic('pin',16)} เลือกบนแผนที่</button><button type="button" class="btn sm" id="gpsBtn">${ic('locate',16)} ตำแหน่งปัจจุบัน</button></div>
         <div class="nb" id="nb"></div>
-      </div>
+      </div>`}
       <div id="warns"></div>
     </form>
     <div class="df"><small>${r.updated_by ? `${ic('clock',13)} แก้ไขล่าสุด ${esc(r.ts||'')} โดย ${esc(r.updated_by)}` : 'Ctrl+S เพื่อบันทึก'}</small><button class="btn" id="drC">ยกเลิก</button><button class="btn pri" id="drS">${ic('save',16)} บันทึก</button></div>`;
@@ -627,8 +638,9 @@ function openForm(id, draft){
   PH = photos(r); PHUP = 0; PHW = []; renderPh();
   $('#phIn').onchange = e => { addPhotos([...e.target.files]); e.target.value = ''; };
   $('#phs').onclick = e => { const x = e.target.closest('[data-rm]'); if(x){ PH.splice(+x.dataset.rm, 1); renderPh(); } };
-  $('#pickBtn').onclick = startPick;
-  $('#gpsBtn').onclick = () => getGPS(ll => { setLL(ll[0], ll[1]); toast('ได้ตำแหน่งแล้ว'); });
+  if(LINECATS.has(CUR)){ $('#drawBtn').onclick = startDraw; $('#lnClr').onclick = () => applyLine([]); lineInfo(); }
+  else $('#pickBtn').onclick = startPick;
+  $('#gpsBtn') && ($('#gpsBtn').onclick = () => getGPS(ll => { setLL(ll[0], ll[1]); toast('ได้ตำแหน่งแล้ว'); }));
   nearby();
   setTimeout(() => $('#fm').querySelector('input:not([disabled]),select,textarea')?.focus(), 420);
 }
@@ -686,12 +698,12 @@ function nearby(){
   nb.innerHTML = (out ? `<span style="color:#b45309">${ic('alert',14)} ตำแหน่งนี้อยู่นอกเขตเทศบาล</span><br>` : `<span style="color:#059669">${ic('ok',14)} อยู่ในเขตเทศบาล</span><br>`)
     + (best ? `ใกล้ “${esc(prim(CUR, best) || '-')}” ระยะ ${num(Math.round(bd))} ม.${bd < 10 ? ' <b style="color:#b45309">— ใกล้มาก อาจซ้ำ</b>' : ''}` : '');
 }
-function closeDrawer(){ endPick(); $('#dr').classList.remove('sh'); if(!$('#md').classList.contains('sh')) $('#ov').classList.remove('sh'); EID = null; }
+function closeDrawer(){ endPick(); endDraw(false); $('#dr').classList.remove('sh'); if(!$('#md').classList.contains('sh')) $('#ov').classList.remove('sh'); EID = null; }
 async function saveForm(){
   const fm = $('#fm'); if(!fm) return;
   const rec = {}; new FormData(fm).forEach((v, k) => rec[k] = String(v).trim());
   Object.keys(rec).forEach(k => { if(/เบอร์|โทร/.test(k) && rec[k]) rec[k] = digits(rec[k]).replace(/^(\d{2,3})(\d{3})(\d{4})$/, '$1-$2-$3'); });
-  if(!(+rec.lat) || !(+rec.lng)){ toast('กรุณาระบุตำแหน่ง (เลือกบนแผนที่ หรือใช้ตำแหน่งปัจจุบัน)', 'er'); fm.lat.focus(); return; }
+  if(!(+rec.lat) || !(+rec.lng)){ if(LINECATS.has(CUR)) return toast('กรุณาวาดเส้นบนแผนที่ (อย่างน้อย 2 จุด)', 'er'); toast('กรุณาระบุตำแหน่ง (เลือกบนแผนที่ หรือใช้ตำแหน่งปัจจุบัน)', 'er'); fm.lat.focus(); return; }
   const warn = [];
   if(!inside(+rec.lat, +rec.lng)) warn.push('ตำแหน่งอยู่นอกเขตเทศบาล');
   const f0 = fieldsOf(CUR)[0];
@@ -734,6 +746,51 @@ async function removeRec(id){
   }catch(err){ DATA[cat] = prev; analyze(); renderNav(); if(CUR === cat){ renderCat(); renderMap(); } toast('ลบไม่สำเร็จ: ' + err.message, 'er'); }
 }
 window.App = { edit: (k, id) => { map.closePopup(); const sw = CUR !== k; if(sw) go(k, false); setTimeout(() => openForm(id), sw ? 300 : 0); } };
+
+// ══════════ วาดเส้น (ถนน / ทางน้ำ / ทางเท้า) ══════════
+let DRAW = null;
+const vtxIcon = L => L.divIcon({className:'', html:'<div class="vtx"></div>', iconSize:[16,16], iconAnchor:[8,8]});
+function startDraw(){
+  const f = $('#fm'); let a = []; try{ a = JSON.parse(f[LINE].value || '[]'); }catch(_){}
+  document.body.classList.add('picking'); $('#drawBar').classList.remove('hide'); map.removeLayer(pts);
+  DRAW = {pts: a.map(p => L.latLng(p[0], p[1])), line: L.polyline([], {color: LCOL[CUR] || '#8b5cf6', weight:6, opacity:.95}).addTo(map), vtx: []};
+  redrawDraw();
+  $('#slot')?.scrollIntoView({behavior:'smooth'});
+  if(DRAW.pts.length > 1) map.flyToBounds(L.latLngBounds(DRAW.pts), {padding:[60,60], maxZoom:18, duration:.6});
+  else if(map.getZoom() < 17) map.flyTo(DRAW.pts[0] || map.getCenter(), 17, {duration:.6});
+}
+function redrawDraw(){
+  DRAW.line.setLatLngs(DRAW.pts);
+  DRAW.vtx.forEach(v => v.remove());
+  DRAW.vtx = DRAW.pts.map((p, i) => {
+    const v = L.marker(p, {draggable:true, icon: vtxIcon(L), zIndexOffset:1000}).addTo(map);
+    v.on('drag', e => { DRAW.pts[i] = e.target.getLatLng(); DRAW.line.setLatLngs(DRAW.pts); drawInfo(); });
+    v.on('click contextmenu', e => { L.DomEvent.stop(e); if(DRAW.pts.length){ DRAW.pts.splice(i, 1); redrawDraw(); } });
+    return v;
+  });
+  drawInfo();
+}
+function drawInfo(){ $('#drawInfo').textContent = `${DRAW.pts.length} จุด · ${num(Math.round(lineLen(DRAW.pts.map(p => [p.lat, p.lng]))))} ม.`; }
+function endDraw(apply){
+  if(!DRAW) return;
+  if(apply) applyLine(DRAW.pts.map(p => [+p.lat.toFixed(6), +p.lng.toFixed(6)]));
+  DRAW.line.remove(); DRAW.vtx.forEach(v => v.remove()); DRAW = null;
+  map.addLayer(pts); document.body.classList.remove('picking'); $('#drawBar').classList.add('hide');
+}
+function applyLine(a){
+  const f = $('#fm'); if(!f) return;
+  f[LINE].value = a.length > 1 ? JSON.stringify(a) : '';
+  const m = a.length > 1 ? a[Math.floor(a.length / 2)] : null;
+  f.lat.value = m ? m[0] : ''; f.lng.value = m ? m[1] : '';
+  const lf = f['ความยาวเมตร']; if(lf && a.length > 1) lf.value = Math.round(lineLen(a));
+  lineInfo();
+}
+function lineInfo(){
+  const f = $('#fm'), el = $('#lninfo'); if(!el) return;
+  let a = []; try{ a = JSON.parse(f[LINE].value || '[]'); }catch(_){}
+  el.innerHTML = a.length > 1 ? `<span style="color:#059669">${ic('ok',14)} เส้นทาง ${a.length} จุด · ยาว ${num(Math.round(lineLen(a)))} ม.</span>`
+    : (+f.lat.value ? 'มีเฉพาะพิกัดจุดเดียว — กดวาดเส้นเพื่อเพิ่มเส้นทาง' : 'ยังไม่ได้วาดเส้น — กดปุ่มด้านล่าง แล้วคลิกบนแผนที่ทีละจุดตามแนวถนน/ลำน้ำ');
+}
 
 function startPick(){
   document.body.classList.add('picking'); $('#pickBar').classList.remove('hide');
@@ -893,6 +950,9 @@ function bind(){
   $('#mact').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if(!b) return;
     ({ add: () => openForm(null), csv: exportCSV, tbl: () => tbl(!document.body.classList.contains('tbl')) })[b.dataset.a](); });
   $('#pickDone').onclick = () => { endPick(); toast('ใช้ตำแหน่งนี้แล้ว'); };
+  $('#drawUndo').onclick = () => { if(DRAW && DRAW.pts.length){ DRAW.pts.pop(); redrawDraw(); } };
+  $('#drawCancel').onclick = () => endDraw(false);
+  $('#drawDone').onclick = () => { if(DRAW && DRAW.pts.length === 1) return toast('ต้องมีอย่างน้อย 2 จุด', 'er'); endDraw(true); toast('บันทึกเส้นลงฟอร์มแล้ว'); };
   let qT;
   $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(search, 120); });
   $('#q').addEventListener('focus', search);
@@ -913,7 +973,7 @@ function bind(){
   });
   document.addEventListener('keydown', e => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if(e.key === 'Escape'){ if(pickMk) return endPick(); if(document.body.classList.contains('tbl') && !$('#dr').classList.contains('sh')) return tbl(false); closeDrawer(); closeModal(); }
+    if(e.key === 'Escape'){ if(DRAW) return endDraw(false); if(pickMk) return endPick(); if(document.body.classList.contains('tbl') && !$('#dr').classList.contains('sh')) return tbl(false); closeDrawer(); closeModal(); }
     if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && $('#dr').classList.contains('sh')){ e.preventDefault(); saveForm(); }
     if(typing || !USER) return;
     if(e.key === '/'){ e.preventDefault(); $('#q').focus(); }

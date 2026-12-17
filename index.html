@@ -13,9 +13,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script defer src="config.js?v=2612171013"></script>
-<script defer src="geo.js?v=2612171013"></script>
-<script defer src="app.js?v=2612171013"></script>
+<script defer src="config.js?v=2612171229"></script>
+<script defer src="geo.js?v=2612171229"></script>
+<script defer src="app.js?v=2612171229"></script>
 <style>
 :root{
   --bg:#f7f5fc;--s1:#fff;--s2:#f3effb;--s3:#e9e2f8;--ln:#ece7f6;--ln2:#ddd4f1;
@@ -349,6 +349,10 @@ body.tbl .mact [data-a=tbl]{background:var(--ac);color:#fff;border-color:var(--a
 .dtb .act .ib{width:30px;height:30px}.dtb .act .ib:disabled{opacity:.3;pointer-events:none}
 .tw .empty{padding:40px}
 @media(max-width:960px){.cm{height:calc(100vh - 170px)!important}.tpanel{left:0!important;right:0;height:78vh}.mact{top:52px}}
+/* วาดเส้น */
+.vtx{width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--ac);box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:grab}
+.drawbar{flex-wrap:wrap;justify-content:center;white-space:normal;max-width:calc(100% - 24px)}.drawbar b{color:var(--acd);white-space:nowrap}
+.drawbar #drawUndo .i{transform:scaleX(-1)}
 /* รูปภาพ */
 .phx{margin-top:18px;padding:16px;border-radius:16px;background:#faf8ff;border:1px solid var(--ln)}
 .phx>b{color:var(--acd)}.phx .row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}.phx small{color:var(--mu);font-size:11.5px}
@@ -436,6 +440,8 @@ body.pop .mt,body.pop .mact,body.pop .mcount{opacity:0;pointer-events:none}
       <button id="tFit" data-tip="พอดีเขตเทศบาล"><i data-ic="fit"></i></button>
       <button id="tFs" data-tip="เต็มจอ"><i data-ic="full"></i></button>
     </div>
+    <div class="pickbar drawbar hide" id="drawBar"><i data-ic="edit"></i><span>คลิกบนแผนที่เพื่อเพิ่มจุด · ลากจุดเพื่อแก้ · คลิกจุดเพื่อลบ</span><b id="drawInfo"></b>
+      <button class="btn sm" id="drawUndo"><i data-ic="refresh"></i> ย้อน</button><button class="btn sm" id="drawCancel">ยกเลิก</button><button class="btn pri sm" id="drawDone"><i data-ic="check"></i> เสร็จ</button></div>
     <div class="pickbar hide" id="pickBar"><i data-ic="pin"></i> คลิกหรือลากหมุดเพื่อเลือกตำแหน่ง <button class="btn pri sm" id="pickDone"><i data-ic="check"></i> ใช้ตำแหน่งนี้</button></div>
   </div>
 </div>
