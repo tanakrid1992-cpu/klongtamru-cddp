@@ -13,9 +13,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script defer src="config.js?v=2612151102"></script>
-<script defer src="geo.js?v=2612151102"></script>
-<script defer src="app.js?v=2612151102"></script>
+<script defer src="config.js?v=2612171003"></script>
+<script defer src="geo.js?v=2612171003"></script>
+<script defer src="app.js?v=2612171003"></script>
 <style>
 :root{
   --bg:#f7f5fc;--s1:#fff;--s2:#f3effb;--s3:#e9e2f8;--ln:#ece7f6;--ln2:#ddd4f1;
@@ -349,6 +349,18 @@ body.tbl .mact [data-a=tbl]{background:var(--ac);color:#fff;border-color:var(--a
 .dtb .act .ib{width:30px;height:30px}.dtb .act .ib:disabled{opacity:.3;pointer-events:none}
 .tw .empty{padding:40px}
 @media(max-width:960px){.cm{height:calc(100vh - 170px)!important}.tpanel{left:0!important;right:0;height:78vh}.mact{top:52px}}
+/* รูปภาพ */
+.phx{margin-top:18px;padding:16px;border-radius:16px;background:#faf8ff;border:1px solid var(--ln)}
+.phx>b{color:var(--acd)}.phx .row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}.phx small{color:var(--mu);font-size:11.5px}
+.phx label.btn{cursor:pointer}
+.phs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:10px}.phs:empty{display:none}
+.phs .ph1{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--s2);display:grid;place-items:center;color:var(--ac)}
+.phs .ph1 img{width:100%;height:100%;object-fit:cover;display:block}
+.phs .rm{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
+.pph{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:2px 0 10px}
+.pph a{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--s2);display:block;padding:0!important}
+.pph img{width:100%;height:100%;object-fit:cover;display:block}
+.pph b{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);color:#fff;font-size:15px}
 /* ซ่อนปุ่มบนแผนที่ระหว่างเปิดกล่องรายละเอียด */
 .mt,.mact,.mcount{transition:opacity .25s}
 body.pop .mt,body.pop .mact,body.pop .mcount{opacity:0;pointer-events:none}

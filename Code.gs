@@ -64,6 +64,7 @@ function route_(r) {
     case 'getAll': return { data: getAll_(u, r.fresh), user: pub_(u) };
     case 'save': return saveRec_(u, r.cat, r.rec || {});
     case 'remove': return removeRec_(u, r.cat, r.id);
+    case 'upload': return upload_(u, r.cat, r.name, r.mime, r.data);
     case 'logout': CacheService.getScriptCache().remove('t_' + r.token); return { ok: true };
     case 'changePassword': return changePw_(readUsers_().find(x => x.username === u.username), r.oldPw, r.newPw);
     case 'listUsers': su(); return { users: readUsers_().map(x => ({
@@ -254,6 +255,29 @@ function removeRec_(u, cat, id) {
     throw new Error('ไม่พบรายการ');
   } finally { lock.releaseLock(); }
 }
+
+// ── รูปภาพ → Google Drive (โฟลเดอร์ CDDP_รูปภาพ/<ชื่อหมวด>) ──
+function upload_(u, cat, name, mime, data) {
+  if (level_(u, cat) < 2) throw new Error('ไม่มีสิทธิ์แนบรูปในหมวดนี้');
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(String(mime))) throw new Error('รองรับเฉพาะไฟล์รูปภาพ');
+  const bytes = Utilities.base64Decode(String(data || ''));
+  if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error('ไฟล์รูปว่างหรือใหญ่เกิน 8 MB');
+  const fname = String(name || 'photo').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'photo';
+  const f = photoFolder_(cat).createFile(Utilities.newBlob(bytes, mime, fname));
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+  log_(u.username, 'upload', cat, f.getId());
+  return { id: f.getId() };
+}
+function photoFolder_(cat) {
+  const p = PropertiesService.getScriptProperties();
+  let root = null;
+  try { const id = p.getProperty('PHOTO_ROOT'); if (id) root = DriveApp.getFolderById(id); } catch (_) {}
+  if (!root) { root = DriveApp.createFolder('CDDP_รูปภาพ'); p.setProperty('PHOTO_ROOT', root.getId()); }
+  const name = CATS[cat] || cat, it = root.getFoldersByName(name);
+  return it.hasNext() ? it.next() : root.createFolder(name);
+}
+// รันครั้งเดียวเพื่ออนุญาตสิทธิ์ Google Drive
+function authorizeDrive() { Logger.log('พร้อมเก็บรูปที่โฟลเดอร์: ' + photoFolder_('household_m1').getParents().next().getUrl()); }
 
 // ── Users ──
 function readUsers_() {

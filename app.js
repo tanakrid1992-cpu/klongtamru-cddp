@@ -80,7 +80,10 @@ const OPTS = {
   'ลักษณะการเลี้ยง':['เลี้ยงในพื้นที่จำกัดตลอดเวลา','เลี้ยงแบบปล่อยตลอดเวลา','เลี้ยงในพื้นที่จำกัดเป็นบางเวลา','ไม่มีเจ้าของ'],
   'สถานที่เลี้ยง':['บ้านพักอาศัย','วัด','โรงเรียน','สถานที่ราชการ','ที่สาธารณะ','อื่นๆ'], 'รอบที่':['1','2']
 };
-const SYS = new Set(['id','lat','lng','ts','updated_by']);
+const PHOTO = 'รูปภาพ', SYS = new Set(['id','lat','lng','ts','updated_by',PHOTO]);
+const photos = r => String((r && r[PHOTO]) || '').split(/[,\s]+/).filter(Boolean);
+const pthumb = (id, w) => id.startsWith('data%3A') ? decodeURIComponent(id) : `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${w || 400}`;
+const pview = id => id.startsWith('data%3A') ? decodeURIComponent(id) : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 const PII = /บัตรประชาชน/, BAD = /ชำรุด|ซ่อม|เสีย/;
 const keysOf = g => Object.keys(CATS).filter(k => CATS[k].g === g);
 
@@ -170,6 +173,7 @@ function demo(a, p){
     Object.assign(r, p.rec, {ts: new Date().toISOString().slice(0,16).replace('T',' '), updated_by:'demo'}); put();
     return Promise.resolve({ok:true, rec:r});
   }
+  if(a === 'upload') return Promise.resolve({id: encodeURIComponent('data:' + p.mime + ';base64,' + p.data)});
   if(a === 'remove'){ db[p.cat] = (db[p.cat]||[]).filter(x => x.id !== p.id); put(); return Promise.resolve({ok:true}); }
   return Promise.resolve({data: db, user});
 }
@@ -424,7 +428,7 @@ function renderList(){
   const near = F.sort === 'near' && ME_LL && !F.col;
   const rows = l.slice(0, LIMIT).map((r, i) => {
     const fl = FLAG.get(r) || {};
-    const b = (fl.bad?'<span class="bdg e" title="ชำรุด">🔧</span>':'') + (fl.due?'<span class="bdg w" title="ถึงกำหนดตรวจ">⏰</span>':'') + (fl.noloc?'<span class="bdg w" title="ไม่มีพิกัด">📍</span>':'') + (fl.out?'<span class="bdg w" title="นอกเขต">🚫</span>':'') + (fl.dup?'<span class="bdg v" title="อาจซ้ำ">👥</span>':'');
+    const b = (fl.bad?'<span class="bdg e" title="ชำรุด">🔧</span>':'') + (fl.due?'<span class="bdg w" title="ถึงกำหนดตรวจ">⏰</span>':'') + (fl.noloc?'<span class="bdg w" title="ไม่มีพิกัด">📍</span>':'') + (fl.out?'<span class="bdg w" title="นอกเขต">🚫</span>':'') + (fl.dup?'<span class="bdg v" title="อาจซ้ำ">👥</span>':'') + (photos(r).length?`<span class="bdg v" title="รูปภาพ">📷${photos(r).length}</span>`:'');
     return `<tr data-id="${esc(r.id)}"><td class="n">${i+1}</td>${show.map(f => `<td>${cell(f, r[f])}</td>`).join('')}
       ${near?`<td>${hasLL(r)?num(Math.round(haversine(ME_LL,[+r.lat,+r.lng])))+' ม.':'–'}</td>`:''}<td class="fl">${b}</td>
       <td class="act"><button class="ib" title="ดูบนแผนที่"${hasLL(r)?'':' disabled'}>${ic('pin',16)}</button>${L>=2?`<button class="ib" data-ed title="แก้ไข">${ic('edit',16)}</button>`:''}${L>=3?`<button class="ib dan" data-del title="ลบ">${ic('trash',16)}</button>`:''}</td></tr>`;
@@ -528,7 +532,8 @@ let _cv; function getCanvas(){ return _cv || (_cv = L.canvas({padding:.5, tolera
 function popup(k, r){
   const c = CATS[k];
   const rows = fieldsOf(k).filter(f => r[f] !== '' && r[f] != null).map(f => `<dt>${esc(f)}</dt><dd>${esc(fmt(f, r[f]))}</dd>`).join('');
-  return `<div class="pp"><h5><span style="background:${c.c}22">${c.i}</span>${esc(c.l)}</h5><dl>${rows || '<dt>ไม่มีรายละเอียด</dt><dd></dd>'}</dl>
+  const ph = photos(r), phs = ph.length ? `<div class="pph">${ph.slice(0, 3).map((id, i) => `<a href="${esc(pview(id))}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(pthumb(id, 400))}" alt="">${i === 2 && ph.length > 3 ? `<b>+${ph.length - 3}</b>` : ''}</a>`).join('')}</div>` : '';
+  return `<div class="pp"><h5><span style="background:${c.c}22">${c.i}</span>${esc(c.l)}</h5>${phs}<dl>${rows || '<dt>ไม่มีรายละเอียด</dt><dd></dd>'}</dl>
     <div class="a"><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+r.lat},${+r.lng}">${ic('nav')} นำทาง</a>
     ${lv(k)>=2 ? `<button onclick="App.edit('${k}','${esc(r.id)}')">${ic('edit')} แก้ไข</button>` : ''}</div></div>`;
 }
@@ -589,6 +594,8 @@ function openForm(id){
   EID = id || null;
   $('#dr').innerHTML = `<div class="dh"><h3><span style="background:${c.c}1f">${c.i}</span>${id?'แก้ไข':'เพิ่ม'}${esc(c.l)}</h3><button class="ib" id="drX">${ic('x')}</button></div>
     <form class="db" id="fm" novalidate><div class="fg">${fs.map((f, i) => field(f, r[f], i)).join('')}</div>
+      <div class="phx"><b>📷 รูปภาพ</b><div class="phs" id="phs"></div><input type="hidden" name="${PHOTO}" id="phv">
+        <div class="row"><label class="btn sm">${ic('plus',16)} เพิ่มรูป<input type="file" accept="image/*" multiple hidden id="phIn"></label><small>สูงสุด 10 รูป · เก็บใน Google Drive</small></div></div>
       <div class="loc"><b>${ic('pin')} ตำแหน่งที่ตั้ง</b>
         <div class="fg" style="margin-top:12px">
           <div class="fd"><label>ละติจูด (lat) *</label><input name="lat" type="number" step="any" inputmode="decimal" value="${esc(r.lat||'')}" placeholder="13.44xxxx"></div>
@@ -606,10 +613,45 @@ function openForm(id){
   $('#fm').onsubmit = e => { e.preventDefault(); saveForm(); };
   $('#fm').addEventListener('input', e => { if(e.target.name) check(e.target); if(e.target.name === 'lat' || e.target.name === 'lng') nearby(); });
   $('#fm').querySelectorAll('[name]').forEach(check);
+  PH = photos(r); PHUP = 0; renderPh();
+  $('#phIn').onchange = e => { addPhotos([...e.target.files]); e.target.value = ''; };
+  $('#phs').onclick = e => { const x = e.target.closest('[data-rm]'); if(x){ PH.splice(+x.dataset.rm, 1); renderPh(); } };
   $('#pickBtn').onclick = startPick;
   $('#gpsBtn').onclick = () => getGPS(ll => { setLL(ll[0], ll[1]); toast('ได้ตำแหน่งแล้ว'); });
   nearby();
   setTimeout(() => $('#fm').querySelector('input:not([disabled]),select,textarea')?.focus(), 420);
+}
+// ── รูปภาพ ──
+let PH = [], PHUP = 0;
+function renderPh(){
+  const b = $('#phs'); if(!b) return;
+  $('#phv').value = PH.join(',');
+  b.innerHTML = PH.map((id, i) => `<div class="ph1"><a href="${esc(pview(id))}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(pthumb(id, 300))}" alt=""></a><button type="button" class="rm" data-rm="${i}" title="เอาออก">${ic('x',14)}</button></div>`).join('')
+    + Array.from({length: PHUP}, () => '<div class="ph1 up">' + ic('refresh', 20).replace('class="i"', 'class="i spin"') + '</div>').join('');
+}
+function shrink(file, max){
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const s = Math.min(1, (max || 1600) / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', .82)); };
+    img.onerror = () => rej(new Error('อ่านไฟล์รูปไม่ได้'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function addPhotos(files){
+  files = files.filter(f => /^image\//.test(f.type)).slice(0, Math.max(0, 10 - PH.length - PHUP));
+  if(!files.length) return toast('แนบได้สูงสุด 10 รูป (เฉพาะไฟล์รูปภาพ)', 'er');
+  const cat = CUR;
+  await Promise.all(files.map(async f => {
+    PHUP++; renderPh();
+    try{
+      const url = await shrink(f, 1600);
+      const j = await api('upload', {cat, name: f.name.replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data: url.split(',')[1]});
+      PH.push(j.id);
+    }catch(err){ toast('อัปโหลดรูปไม่สำเร็จ: ' + err.message, 'er'); }
+    PHUP--; renderPh();
+  }));
 }
 function hint(el, cls, msg){ const fd = el.closest('.fd'); if(!fd) return; const h = fd.querySelector('.hint'); if(h){ h.className = 'hint ' + (cls || ''); h.textContent = msg || ''; } fd.classList.toggle('bad', cls === 'e'); }
 function check(el){
@@ -636,6 +678,7 @@ function nearby(){
 function closeDrawer(){ endPick(); $('#dr').classList.remove('sh'); if(!$('#md').classList.contains('sh')) $('#ov').classList.remove('sh'); EID = null; }
 async function saveForm(){
   const fm = $('#fm'); if(!fm) return;
+  if(PHUP) return toast('รอให้อัปโหลดรูปเสร็จก่อน', 'in');
   const rec = {}; new FormData(fm).forEach((v, k) => rec[k] = String(v).trim());
   Object.keys(rec).forEach(k => { if(/เบอร์|โทร/.test(k) && rec[k]) rec[k] = digits(rec[k]).replace(/^(\d{2,3})(\d{3})(\d{4})$/, '$1-$2-$3'); });
   if(!(+rec.lat) || !(+rec.lng)){ toast('กรุณาระบุตำแหน่ง (เลือกบนแผนที่ หรือใช้ตำแหน่งปัจจุบัน)', 'er'); fm.lat.focus(); return; }
@@ -711,7 +754,7 @@ function download(name, text, type){
 }
 function exportJSON(){ download('CDDP_' + new Date().toISOString().slice(0,10) + '.json', JSON.stringify(DATA, null, 2), 'application/json'); toast('ส่งออกแล้ว'); }
 function exportCSV(){
-  const c = CATS[CUR], h = [...fieldsOf(CUR), 'lat', 'lng', 'ts', 'updated_by'], rows = filtered();
+  const c = CATS[CUR], h = [...fieldsOf(CUR), PHOTO, 'lat', 'lng', 'ts', 'updated_by'], rows = filtered();
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   download(c.l + '_' + new Date().toISOString().slice(0,10) + '.csv', '﻿' + [h.map(q).join(','), ...rows.map(r => h.map(f => q(r[f])).join(','))].join('\n'), 'text/csv');
   toast(`ส่งออก ${num(rows.length)} รายการ`);
